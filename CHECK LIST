@@ -1,0 +1,77 @@
+{
+  "Proyecto": {
+    "Nombre": "ICV_Checklist_Digital_Movil",
+    "Objetivo": "Migrar el CHECK LIST G3-G4 a PowerApps, automatizando la identificación, filtrando preguntas por tipo de equipo y aplicando la regla de BLOQUEO INMEDIATO para fallas de seguridad crítica (DI).",
+    "Plataforma_Target": "PowerApps (Canvas App) y SharePoint/Dataverse",
+    "Regla_Critica_DI": "Toda falla en un ítem marcado como (DI) se considera Riesgo Crítico, impidiendo la operación y el envío del formulario sin adjuntar evidencia fotográfica (NO GO)."
+  },
+  "Modelo_Datos_SharePoint": {
+    "Nombre_Lista": "ICV_Inspecciones_Diarias",
+    "Columnas": [
+      {"Nombre": "Inspector", "Tipo": "Person or Group", "Llenado": "Automático"},
+      {"Nombre": "ID_Equipo", "Tipo": "Single Line of Text"},
+      {"Nombre": "Tipo_Equipo", "Tipo": "Choice", "Opciones": ["CAEX", "PALA", "ALJIBE", "BULLDOZER", "CARGADOR"]},
+      {"Nombre": "Horometro", "Tipo": "Number", "Requerido": true},
+      {"Nombre": "Frenos_Servicio", "Tipo": "Choice", "Opciones": ["Bueno", "Malo", "N/A"], "Es_Bloqueo_Inmediato": true, "Tipo_Falla": "DI"},
+      {"Nombre": "Frenos_Parqueo", "Tipo": "Choice", "Opciones": ["Bueno", "Malo", "N/A"], "Es_Bloqueo_Inmediato": true, "Tipo_Falla": "DI"},
+      {"Nombre": "Direccion_Estado", "Tipo": "Choice", "Opciones": ["Bueno", "Malo"], "Es_Bloqueo_Inmediato": true, "Tipo_Falla": "DI"},
+      {"Nombre": "Alarma_Retroceso", "Tipo": "Choice", "Opciones": ["Bueno", "Malo", "N/A"], "Es_Bloqueo_Inmediato": true, "Tipo_Falla": "DI"},
+      {"Nombre": "Sistema_AFEX_Extintor", "Tipo": "Choice", "Opciones": ["Cargado", "Descargado", "Dañado"], "Es_Bloqueo_Inmediato": true, "Tipo_Falla": "DI"},
+      {"Nombre": "Sistema_CAS", "Tipo": "Choice", "Opciones": ["Operativo", "Falla", "No Tiene"], "Es_Bloqueo_Inmediato": true, "Tipo_Falla": "DI"},
+      {"Nombre": "Corta_Corriente", "Tipo": "Choice", "Opciones": ["Bueno", "Malo"]},
+      {"Nombre": "Luces_Faena", "Tipo": "Choice", "Opciones": ["Bueno", "Falla Parcial", "Sin Luces"]},
+      {"Nombre": "Estructura_Especifica", "Tipo": "Choice", "Opciones": ["Ok", "Daño Leve", "Daño Mayor"]},
+      {"Nombre": "Foto_Evidencia", "Tipo": "Image", "Llenado": "Condicionalmente Obligatorio"},
+      {"Nombre": "Observaciones_Generales", "Tipo": "Multiple Lines of Text"}
+    ]
+  },
+  "Logica_Boton_Enviar": {
+    "Propiedad": "OnSelect",
+    "Validacion_Critica": "La variable 'varExisteFallaCritica' se evalúa antes del Submit. Si es TRUE y no hay foto, se bloquea el envío y se activa la alerta de Power Automate.",
+    "Formula_PowerApps": [
+      "// 1. Definición de Falla Crítica (DI) que exige BLOQUEO INMEDIATO.",
+      "// Se incluye cualquier ítem de seguridad vital marcado como 'Malo' o 'Descargado'.",
+      "Set(varExisteFallaCritica,",
+      "    If(DataCardValue_Frenos_Servicio.Selected.Value = \"Malo\" ||",
+      "       DataCardValue_Frenos_Parqueo.Selected.Value = \"Malo\" ||",
+      "       DataCardValue_Direccion_Estado.Selected.Value = \"Malo\" ||",
+      "       DataCardValue_Alarma_Retroceso.Selected.Value = \"Malo\" ||",
+      "       DataCardValue_Sistema_AFEX_Extintor.Selected.Value = \"Malo\" ||",
+      "       DataCardValue_Sistema_CAS.Selected.Value = \"Falla\",",
+      "       true,",
+      "       false",
+      "    )",
+      ");",
+      "",
+      "// 2. Ejecutar la lógica de validación y envío (Mismo código que antes, pero con la nueva variable)",
+      "If(",
+      "    !FormChecklist.Valid,",
+      "    Notify(\"Por favor, complete todos los campos obligatorios (*).\", NotificationType.Error),",
+      "    varExisteFallaCritica && IsBlank(DataCardValue_Foto_Evidencia.Value),",
+      "    Notify(\"⛔ EQUIPO NO OPERABLE. Debe adjuntar una fotografía de evidencia para la falla Crítica (DI).\", NotificationType.Error),",
+      "",
+      "    SubmitForm(FormChecklist);",
+      "",
+      "    If(",
+      "        varExisteFallaCritica,",
+      "        Flow_Alerta_Critica.Run(",
+      "            User().FullName,",
+      "            DataCardValue_ID_Equipo.Text,",
+      "            \"BLOQUEO INMEDIATO POR FALLA CRÍTICA DI\"",
+      "            Concatenate(\"Detalles de Falla: \", If(DataCardValue_Frenos_Servicio.Selected.Value = \"Malo\", \"Frenos Servicio \", \"\"), If(DataCardValue_Sistema_AFEX_Extintor.Selected.Value = \"Malo\", \"AFEX \", \"\")) // Detalle para el email",
+      "        )",
+      "    );",
+      "",
+      "    Notify(\"Checklist enviado exitosamente. En caso de falla crítica, la alerta ha sido enviada.\", NotificationType.Success);",
+      "    Navigate(ScreenSuccess, ScreenTransition.Fade)",
+      ")"
+    ]
+  },
+  "Power_Automate_Flow": {
+    "Nombre_Flow": "Flow_Alerta_Critica",
+    "Importancia": "ALTA",
+    "Mensaje_Critico_Email": "ASUNTO: 🚨 NO OPERAR - BLOQUEO INMEDIATO de {ID_Equipo} | FALLA CRÍTICA DI",
+    "Cuerpo_Email": "El operador {Inspector} ha reportado una falla de detención inmediata. El equipo debe permanecer BLOQUEADO hasta su reparación. Motivos: {Detalles_Falla}. Ver formulario para evidencia fotográfica.",
+    "Destinatarios_Clave": ["Jefatura_Mantencion", "Supervisión_Seguridad"]
+  }
+}
